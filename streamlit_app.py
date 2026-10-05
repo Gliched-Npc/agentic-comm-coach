@@ -284,12 +284,26 @@ LOCAL_STORAGE_KEY = "coach_conversation_index"
 LOCAL_SESSION_KEY = "coach_current_session"
 
 
-def check_backend_health() -> bool:
+def check_backend_health() -> str:
+    """Returns 'online', 'waking', or 'offline'."""
+    # First quick check (3s) — already warm?
     try:
         res = requests.get(f"{BACKEND_URL}/", timeout=3)
-        return res.status_code == 200
+        if res.status_code == 200:
+            return "online"
     except Exception:
-        return False
+        pass
+
+    # Cold-start: Render free tier can take up to 60s to wake.
+    # Retry with a longer timeout once before declaring offline.
+    try:
+        res = requests.get(f"{BACKEND_URL}/", timeout=65)
+        if res.status_code == 200:
+            return "online"
+    except Exception:
+        pass
+
+    return "offline"
 
 
 def call_chat_endpoint(message: str, session_id) -> tuple:
@@ -541,9 +555,21 @@ def render_message(msg: dict):
 # --- Sidebar ---
 
 with st.sidebar:
-    is_healthy = check_backend_health()
-    status_text = "🟢 Connected" if is_healthy else "🔴 Offline"
-    
+    # Show a spinner while waking the backend (handles Render free-tier cold starts)
+    _status_placeholder = st.empty()
+    with _status_placeholder:
+        with st.spinner("Connecting..."):
+            backend_status = check_backend_health()
+
+    _status_placeholder.empty()
+
+    if backend_status == "online":
+        status_text = "🟢 Connected"
+    elif backend_status == "offline":
+        status_text = "🔴 Offline"
+    else:
+        status_text = "🟡 Waking up..."
+
     st.markdown(
         f"""
         <div class='sidebar-header-box'>
@@ -558,6 +584,9 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
+
+    if backend_status == "offline":
+        st.warning("Backend is offline. Please try refreshing in a moment.", icon="⚠️")
     
     st.markdown("<div class='new-chat-btn'>", unsafe_allow_html=True)
     if st.button("＋  New chat", use_container_width=True):
