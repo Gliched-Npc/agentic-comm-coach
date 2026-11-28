@@ -31,6 +31,9 @@ class ImproveRequest(BaseModel):
 @app.get("/")
 def root():
     return {"message": "Welcome to Agentic Communication Coach"}
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health():
+    return {"status": "ok"}
 
 
 @app.post("/coach/chat", response_model=CoachResponse)
